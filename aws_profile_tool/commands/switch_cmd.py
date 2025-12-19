@@ -14,6 +14,7 @@ from InquirerPy import inquirer
 from InquirerPy.base.control import Choice
 
 from aws_profile_tool.aws_config import AwsProfile, get_profile_by_name, get_profiles
+from aws_profile_tool.fuzzy import fuzzy_filter
 from aws_profile_tool.logging_config import get_logger, setup_logging
 from aws_profile_tool.sso import get_token_for_profile, initiate_sso_login
 
@@ -110,10 +111,42 @@ def switch_command(profile_name: str | None, verbose: int, no_login: bool) -> No
 
     # Get profile either by name or interactive selection
     if profile_name:
+        # Try exact match first
         profile = get_profile_by_name(profile_name)
         if not profile:
-            click.echo(f"Profile '{profile_name}' not found", err=True)
-            sys.exit(1)
+            # Fall back to fuzzy matching
+            all_profiles = get_profiles()
+            profile_names = [p.name for p in all_profiles]
+            matches = fuzzy_filter(profile_name, profile_names)
+
+            if not matches:
+                click.echo(f"No profile matching '{profile_name}' found", err=True)
+                sys.exit(1)
+            elif len(matches) == 1:
+                # Single fuzzy match - use it
+                profile = get_profile_by_name(matches[0])
+                if not profile:
+                    sys.exit(1)  # Should never happen
+                click.echo(f"Fuzzy matched: {matches[0]}", err=True)
+            else:
+                # Multiple matches - show interactive selector
+                click.echo(f"Multiple profiles match '{profile_name}':", err=True)
+                name_to_profile = {p.name: p for p in all_profiles}
+                matched_profiles = [name_to_profile[n] for n in matches]
+                choices = [
+                    Choice(value=p, name=_format_profile_choice(p)) for p in matched_profiles
+                ]
+                try:
+                    profile = inquirer.fuzzy(  # type: ignore[attr-defined]
+                        message="Select profile:",
+                        choices=choices,
+                        border=True,
+                        max_height="70%",
+                    ).execute()
+                    if not profile:
+                        sys.exit(0)
+                except KeyboardInterrupt:
+                    sys.exit(0)
     else:
         profile = _select_profile_interactive()
         if not profile:

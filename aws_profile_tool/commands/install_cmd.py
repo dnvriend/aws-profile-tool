@@ -18,17 +18,23 @@ ZSH_INSTALL_SCRIPT = """
 # aws-switch function with completion
 aws-switch() { eval "$(aws-profile-tool switch "$@")" }
 
-# Completion for aws-switch (shows SSO status, single column)
+# Completion for aws-switch with fuzzy filtering (shows SSO status)
 _aws-switch() {
     local -a names displays
     local line name desc
+    local current_word="${words[CURRENT]}"
+
+    # Use fuzzy filter if user has started typing
     while IFS= read -r line; do
         name="${line%%:*}"
         desc="${line#*:}"
         names+=("$name")
         displays+=("$(printf '%-40s -- %s' "$name" "$desc")")
-    done < <(aws-profile-tool profiles --completion-zsh 2>/dev/null)
-    compadd -l -d displays -a names
+    done < <(aws-profile-tool profiles --completion-zsh --filter "$current_word" 2>/dev/null)
+
+    # Force menu completion, don't auto-insert common prefix
+    compstate[insert]=menu
+    compadd -U -l -d displays -a names
 }
 compdef _aws-switch aws-switch
 """
@@ -37,12 +43,12 @@ BASH_INSTALL_SCRIPT = """
 # aws-switch function with completion
 aws-switch() { eval "$(aws-profile-tool switch "$@")" }
 
-# Completion for aws-switch
+# Completion for aws-switch with fuzzy filtering
 _aws_switch_completions() {
+    local current_word="${COMP_WORDS[COMP_CWORD]}"
     local profiles
-    profiles=$(grep -E '^\\[profile ' ~/.aws/config 2>/dev/null | sed 's/\\[profile //' | sed 's/\\]//')
-    profiles="default $profiles"
-    COMPREPLY=($(compgen -W "$profiles" -- "${COMP_WORDS[COMP_CWORD]}"))
+    profiles=$(aws-profile-tool profiles --completion-bash --filter "$current_word" 2>/dev/null)
+    COMPREPLY=($profiles)
 }
 complete -F _aws_switch_completions aws-switch
 """
@@ -53,10 +59,10 @@ function aws-switch
     eval (aws-profile-tool switch $argv)
 end
 
-# Completion for aws-switch
+# Completion for aws-switch with fuzzy filtering
 function __fish_aws_profiles
-    grep -E '^\\[profile ' ~/.aws/config 2>/dev/null | sed 's/\\[profile //' | sed 's/\\]//'
-    echo "default"
+    set -l current (commandline -ct)
+    aws-profile-tool profiles --completion-bash --filter "$current" 2>/dev/null
 end
 complete -c aws-switch -f -a "(__fish_aws_profiles)" -d "AWS profile"
 """

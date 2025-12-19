@@ -10,6 +10,7 @@ and has been reviewed and tested by a human.
 import click
 
 from aws_profile_tool.aws_config import get_profiles
+from aws_profile_tool.fuzzy import fuzzy_filter
 from aws_profile_tool.logging_config import get_logger, setup_logging
 from aws_profile_tool.sso import get_token_for_profile
 
@@ -43,12 +44,21 @@ def _get_profile_status(profile) -> str:  # type: ignore[no-untyped-def]
     help="Output profile names only (for bash)",
 )
 @click.option(
+    "-f",
+    "--filter",
+    "filter_query",
+    default="",
+    help="Fuzzy filter query (e.g., 'vztest' matches 'vzlz-cpe-test')",
+)
+@click.option(
     "-v",
     "--verbose",
     count=True,
     help="Enable verbose output",
 )
-def profiles_command(completion_zsh: bool, completion_bash: bool, verbose: int) -> None:
+def profiles_command(
+    completion_zsh: bool, completion_bash: bool, filter_query: str, verbose: int
+) -> None:
     """List AWS profiles for shell completion.
 
     \b
@@ -56,9 +66,24 @@ def profiles_command(completion_zsh: bool, completion_bash: bool, verbose: int) 
       --completion-zsh   name:description (for zsh _describe)
       --completion-bash  names only (space-separated)
       (default)          name and status, one per line
+
+    \b
+    Fuzzy filtering:
+      -f/--filter        Filter profiles using fuzzy subsequence matching
+      Example: --filter vztest matches vzlz-kahunabe-cpe-test
     """
     setup_logging(verbose)
-    profiles = get_profiles()
+    all_profiles = get_profiles()
+
+    # Apply fuzzy filter if query provided
+    if filter_query:
+        profile_names = [p.name for p in all_profiles]
+        filtered_names = fuzzy_filter(filter_query, profile_names)
+        # Rebuild profiles list in filtered order
+        name_to_profile = {p.name: p for p in all_profiles}
+        profiles = [name_to_profile[name] for name in filtered_names]
+    else:
+        profiles = all_profiles
 
     if completion_zsh:
         # Zsh format: name:description for _describe
